@@ -415,7 +415,9 @@ function renderModelMatches(query,open=false){
   const prices=modelSearchRows(queryText);
   const finish=(names,status='')=>{
     if(searchSequence!==seq)return;
-    const rows=mergeMatches(prices,names);
+    const matches=mergeMatches(prices,names);
+    const hasSm5Card=modelText(queryText)==='SM5'&&matches.some(r=>r.card==='SM5'&&r.data);
+    const rows=hasSm5Card?matches.filter(r=>r.data||modelText(r.name)!=='구형SM5'):matches;
     rows.sort((a,b)=>Number(modelText(b.name)===modelText(queryText))-Number(modelText(a.name)===modelText(queryText)));
     paintModelMatches(box,rows,status||(!rows.length?'일치하는 차종이 없습니다.':''),queryText);
     const exact=rows.filter(r=>modelText(r.name)===modelText(queryText));
