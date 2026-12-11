@@ -280,7 +280,26 @@ if(grant){
  history.replaceState(null,'',location.pathname+location.search);
  if(/^\d{13}\.[0-9a-f]{64}$/.test(grant)){readKey=grant;try{localStorage.setItem('cost-read-v1',grant)}catch{}}
 }
-async function loadDismantlingCost(node,card,v){
+const sharedModels={
+ '싼타페/트라제':['싼타페','트라제'],
+ '무쏘/코란도계열':['무쏘','코란도'],
+ '스포티지R/쏘렌토R/투싼IX':['스포티지','쏘렌토','투싼'],
+ '록스타/레토나':['록스타','레토나'],
+ '스포티지/투싼':['스포티지','투싼'],
+ '그랜저 TG/오피러스':['그랜저','오피러스'],
+ '포르테/i30':['포르테','i30'],
+ '카스타/싼타모':['카스타','싼타모'],
+ 'YF/K5':['YF','K5'],
+ '모하비/베라크루즈':['모하비','베라크루즈'],
+ '알페온/임팔라':['알페온','임팔라'],
+ '다이너스티/포텐샤/아카디아/엔터프라이즈':['다이너스티','포텐샤','아카디아','엔터프라이즈'],
+ 'K9/제네시스/2세대 에쿠스':['K9','제네시스','에쿠스']
+};
+const modelText=s=>String(s||'').toUpperCase().replace(/\s+/g,'');
+function sharedGroup(card){
+ return Object.entries(sharedModels).find(([key])=>card===key||card?.startsWith(key+' '));
+}
+async function loadDismantlingCost(node,card,v,model){
  node.className='pc-section';
  const connect=()=>{node.innerHTML='<strong>폐차 원가</strong><div>전용 원가표에서 「KASA 모바일 열기」를 눌러 이 기기를 연결하세요.</div>'};
  if(!readKey){connect();return}
@@ -290,7 +309,10 @@ async function loadDismantlingCost(node,card,v){
  try{
   const r=await fetch(costHome+'/mobile/cost?'+q,{headers:{Authorization:'Bearer '+readKey},cache:'no-store'});
   if(r.status===401){connect();return}if(!r.ok)throw Error();
-  const {rows,note}=await r.json();
+  const result=await r.json(),note=result.note;
+  const vehicleModels=v?sharedGroup(card)?.[1].filter(m=>modelText(v['차명']).includes(modelText(m))):null;
+  const wanted=model||(vehicleModels?.length===1?vehicleModels[0]:'');
+  const rows=wanted?result.rows.filter(c=>modelText(c.name).includes(modelText(wanted))):result.rows;
   node.innerHTML='<strong>폐차 원가 · 총해체금액</strong>'+(note?'<p>'+esc(note)+'</p>':'')+(rows.length?rows.map(c=>'<div class="compare-row"><span>'+esc([c.name,c.period,c.engine,c.fuel,c.litres,c.spec].filter(Boolean).join(' · '))+'</span><b style="white-space:nowrap">'+(c.amount==null?'원가 미입력':esc(Number(c.amount).toLocaleString('ko-KR'))+'원')+'</b></div>').join(''):'<p>일치하는 원가 행이 없습니다.</p>');
  }catch{node.textContent='폐차 원가를 불러오지 못했습니다. 다시 조회하세요.'}
 }
@@ -328,30 +350,37 @@ function modelSearchRows(query){
   const q=String(query||'').trim().toLowerCase();
   if(!q)return [];
   const compact=q.replace(/\s+/g,'');
-  return Object.entries(db).map(([name,data])=>{
+  return Object.entries(db).flatMap(([card,data])=>{
+    const group=sharedGroup(card);
+    const options=group?group[0].split('/').map((label,i)=>({name:label+card.slice(group[0].length),model:group[1][i]})):[{name:card}];
+    const fullGroup=group&&compact===modelText(card).toLowerCase();
+    return options.map(({name,model})=>{
     const n=name.toLowerCase(), nc=n.replace(/\s+/g,'');
     let score=99;
-    if(n===q||nc===compact)score=0;
+    if(fullGroup||n===q||nc===compact)score=0;
     else if(n.startsWith(q)||nc.startsWith(compact))score=1;
     else if(n.includes(q)||nc.includes(compact))score=2;
     else return null;
-    return {name,data,score};
+    return {name,card,data,model,score};
+    });
   }).filter(Boolean).sort((a,b)=>a.score-b.score||a.name.length-b.name.length||a.name.localeCompare(b.name,'ko')).slice(0,40);
 }
 function renderModelMatches(query){
   const box=$('#modelMatches');
   const rows=modelSearchRows(query);
+  box._rows=rows;
+  $('#modelResult').classList.add('hidden');
   if(!String(query||'').trim()){box.classList.add('hidden');box.innerHTML='';return}
   box.classList.remove('hidden');
   if(!rows.length){box.innerHTML='<div class="model-empty">일치하는 가격표 모델이 없습니다.</div>';return}
   box.innerHTML=rows.map((r,i)=>'<button class="model-item" data-mi="'+i+'"><span class="model-name">'+esc(r.name)+'</span><span class="model-price">'+esc(modelDbPriceText(r.name,r.data))+'</span></button>').join('');
   box._rows=rows;
 }
-function showModelPrice(name,data){
+function showModelPrice(name,data,card=name,model){
   const c=compactDbCard(name,data);
   const meta=window.SUNGWOO_PRICE_DB_META||{};
   $('#modelResult').innerHTML='<div class="muted" style="font-weight:800">가격표 데이터베이스 조회 · 알루미늄휠 기준</div>'+renderPriceCard(c)+'<div class="muted" style="margin-top:12px">DB 기준일 '+esc(meta.effectiveDate||'-')+'</div>';
-  const cost=document.createElement('section');$('#modelResult').append(cost);loadDismantlingCost(cost,name);
+  const cost=document.createElement('section');$('#modelResult').append(cost);loadDismantlingCost(cost,card,null,model);
   $('#modelResult').classList.remove('hidden');
   $('#modelResult').scrollIntoView({behavior:'smooth',block:'start'});
 }
@@ -359,7 +388,7 @@ function runModelSearch(){
   const q=$('#modelQuery').value;
   renderModelMatches(q);
   const rows=$('#modelMatches')._rows||[];
-  if(rows.length===1)showModelPrice(rows[0].name,rows[0].data);
+  if(rows.length===1)showModelPrice(rows[0].name,rows[0].data,rows[0].card,rows[0].model);
 }
 
 async function lookup(){
@@ -421,7 +450,7 @@ $('#lookup').onclick=lookup;
 $('#modelSearchBtn').onclick=runModelSearch;
 $('#modelQuery').addEventListener('input',e=>renderModelMatches(e.target.value));
 $('#modelQuery').addEventListener('keydown',e=>{if(e.key==='Enter')runModelSearch()});
-$('#modelMatches').addEventListener('click',e=>{const b=e.target.closest('[data-mi]');if(!b)return;const rows=$('#modelMatches')._rows||[];const r=rows[Number(b.dataset.mi)];if(r)showModelPrice(r.name,r.data);});
+$('#modelMatches').addEventListener('click',e=>{const b=e.target.closest('[data-mi]');if(!b)return;const rows=$('#modelMatches')._rows||[];const r=rows[Number(b.dataset.mi)];if(r)showModelPrice(r.name,r.data,r.card,r.model);});
 $('#plate').addEventListener('keydown',e=>{if(e.key==='Enter')lookup()});
 $('#refreshHistory').onclick=()=>loadHistory();
 $('#historyList').addEventListener('click',e=>{const b=e.target.closest('[data-hi]');if(!b)return;const item=historyItems[Number(b.dataset.hi)];if(item){render(item,true);$('#result').scrollIntoView({behavior:'smooth',block:'start'});}});
