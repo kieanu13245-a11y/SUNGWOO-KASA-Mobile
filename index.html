@@ -11,6 +11,7 @@
 .pricebox{margin-top:12px;border-radius:14px;padding:15px;background:linear-gradient(135deg,#eff6ff,#f8fbff);border:1px solid #bfdbfe}.price-title{font-size:12px;color:#1d4ed8;font-weight:900}.price-main{font-size:30px;font-weight:950;letter-spacing:-.6px;margin-top:3px}.price-main.warn{font-size:24px;color:#92400e}.wheels{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:9px}.wheel{background:#fff;border:1px solid #dbeafe;border-radius:11px;padding:10px}.wheel small{display:block;color:#64748b;margin-bottom:2px}.wheel b{font-size:21px}.pc-section{margin-top:14px}.pc-section-title{font-size:12px;font-weight:900;color:#475569;margin-bottom:6px}.rule{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 11px;border-radius:10px;margin-top:7px;background:#f8fafc;border:1px solid #e2e8f0}.rule .k{font-size:13px;font-weight:800;line-height:1.35}.rule .v{font-size:14px;font-weight:950;text-align:right;white-space:nowrap}.rule.down{background:#fff7f7;border-color:#fecaca}.rule.down .v{color:#b91c1c}.rule.up{background:#f0fdf4;border-color:#bbf7d0}.rule.up .v{color:#166534}.rule.special{background:#fffaf0;border-color:#fed7aa}.rule.special .v{color:#9a3412}.notice{margin-top:11px;padding:10px 11px;border-radius:10px;background:#fffbeb;border:1px solid #fde68a;color:#92400e;font-size:12px;font-weight:800;line-height:1.45}.compare{margin-top:9px;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden}.compare-row{display:grid;grid-template-columns:1.45fr 1fr;gap:8px;padding:11px 12px;border-top:1px solid #edf1f5;align-items:center}.compare-row:first-child{border-top:0}.compare-left{font-size:13px;font-weight:800}.compare-right{text-align:right;font-size:17px;font-weight:950}
 .model-search-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}.model-results{margin-top:8px;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;max-height:360px;overflow-y:auto}.model-item{display:flex;width:100%;align-items:center;justify-content:space-between;gap:12px;text-align:left;background:#fff;color:#111827;border:0;border-top:1px solid #edf1f5;border-radius:0;padding:11px 12px;font-weight:400}.model-item:first-child{border-top:0}.model-item:hover{background:#f8fafc}.model-name{font-size:14px;font-weight:850;line-height:1.3}.model-price{font-size:14px;font-weight:950;color:#1d4ed8;text-align:right;white-space:nowrap}.model-empty{padding:14px;color:#64748b;font-size:13px;text-align:center}.db-label{font-size:11px;font-weight:850;color:#1d4ed8;background:#eff6ff;padding:5px 8px;border-radius:999px}.adjust-wrap{display:flex;flex-wrap:wrap;gap:7px}.adjust-chip{display:inline-flex;align-items:center;gap:5px;padding:8px 10px;border-radius:999px;background:#f8fafc;border:1px solid #dbe3ee;font-size:12px;font-weight:800;color:#475569}.adjust-chip b{font-size:13px}.adjust-chip.minus b{color:#b91c1c}.adjust-chip.plus b{color:#166534}.engine-pricebox{margin-top:10px;border-radius:14px;padding:15px;background:#fff7ed;border:1px solid #fed7aa}.engine-price-title{font-size:12px;color:#9a3412;font-weight:900}.engine-price-main{font-size:28px;font-weight:950;letter-spacing:-.5px;margin-top:3px;color:#9a3412}.seizure-section{margin-top:14px}.seizure-count{color:#92400e;font-weight:900}.seizure-scroll{border:1px solid #e2e8f0;border-radius:11px;overflow:hidden}.seizure-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:12px}.seizure-table th{background:#f8fafc;color:#475569;font-weight:900;text-align:left;padding:10px 8px;border-bottom:1px solid #dbe3ee}.seizure-table td{padding:10px 8px;vertical-align:top;overflow-wrap:anywhere;line-height:1.5;border-bottom:1px solid #edf1f5}.seizure-table tbody tr:last-child td{border-bottom:0}.seizure-table th:first-child{width:63px}.seizure-table th:nth-child(2){width:32%}.seizure-empty{padding:11px 12px;border:1px solid #dbe3ee;border-radius:10px;background:#f8fafc;color:#64748b;font-size:12px;line-height:1.55}.seizure-empty.warn{background:#fffbeb;border-color:#fde68a;color:#92400e}
 .collapse-head{display:flex;align-items:center;justify-content:space-between;gap:10px}.collapse-actions{display:flex;align-items:center;gap:7px}.collapse-body{margin-top:10px}.toggle-btn{background:#e8edf4;color:#111827;padding:8px 10px;font-size:12px;min-width:54px}
+.model-variants{padding:12px;color:#475569;font-weight:700;cursor:pointer;border-top:1px solid #e2e8f0}
 </style>
 </head>
 <body><div class="wrap">
@@ -384,10 +385,17 @@ function modelSearchRows(query){
   }).filter(Boolean).sort((a,b)=>a.score-b.score||a.name.length-b.name.length||a.name.localeCompare(b.name,'ko')).slice(0,40);
 }
 let searchSequence=0,searchTimer;
-function paintModelMatches(box,rows,status=''){
+function paintModelMatches(box,rows,status='',query=''){
   box._rows=rows;
   box.classList.remove('hidden');
-  box.innerHTML=rows.map((r,i)=>'<button class="model-item" data-mi="'+i+'"><span class="model-name">'+esc(r.name)+'</span><span class="model-price">'+esc(r.data?modelDbPriceText(r.name,r.data):'폐차 원가')+'</span></button>').join('')+(status?'<div class="model-empty">'+esc(status)+'</div>':'');
+  const button=(r,i)=>'<button class="model-item" data-mi="'+i+'"><span class="model-name">'+esc(r.name)+'</span><span class="model-price">'+esc(r.data?modelDbPriceText(r.name,r.data):'폐차 원가')+'</span></button>';
+  const primary=rows.findIndex(r=>modelText(r.name)===modelText(query));
+  let list;
+  if(primary>=0&&rows.length>1){
+    const variants=rows.map((r,i)=>i===primary?'':button(r,i)).join('');
+    list=button(rows[primary],primary)+'<details><summary class="model-variants">세부 차종 '+(rows.length-1)+'개 보기</summary>'+variants+'</details>';
+  }else list=rows.map(button).join('');
+  box.innerHTML=list+(status?'<div class="model-empty">'+esc(status)+'</div>':'');
 }
 function mergeMatches(prices,names){
   const rows=prices.map(p=>({...p}));
@@ -409,12 +417,12 @@ function renderModelMatches(query,open=false){
     if(searchSequence!==seq)return;
     const rows=mergeMatches(prices,names);
     rows.sort((a,b)=>Number(modelText(b.name)===modelText(queryText))-Number(modelText(a.name)===modelText(queryText)));
-    paintModelMatches(box,rows,status||(!rows.length?'일치하는 차종이 없습니다.':''));
+    paintModelMatches(box,rows,status||(!rows.length?'일치하는 차종이 없습니다.':''),queryText);
     const exact=rows.filter(r=>modelText(r.name)===modelText(queryText));
     if(open&&(exact.length===1||rows.length===1))showModelPrice(exact[0]||rows[0]);
   };
   if(!readKey){finish([],'원가표의 「KASA 모바일 열기」로 연결하면 원가 차종도 검색됩니다.');return}
-  paintModelMatches(box,prices,'원가표 검색 중…');
+  paintModelMatches(box,prices,'원가표 검색 중…',queryText);
   searchTimer=setTimeout(async()=>{
     try{
       const q=new URLSearchParams({scope:'names',model:queryText});
