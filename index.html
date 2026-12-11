@@ -391,7 +391,7 @@ function paintModelMatches(box,rows,status='',query=''){
   const button=(r,i)=>'<button class="model-item" data-mi="'+i+'"><span class="model-name">'+esc(r.name)+'</span><span class="model-price">'+esc(r.data?modelDbPriceText(r.name,r.data):'폐차 원가')+'</span></button>';
   const primary=rows.findIndex(r=>modelText(r.name)===modelText(query));
   let list;
-  if(primary>=0&&rows.length>1){
+  if(primary>=0&&rows.length>3){
     const variants=rows.map((r,i)=>i===primary?'':button(r,i)).join('');
     list=button(rows[primary],primary)+'<details><summary class="model-variants">세부 차종 '+(rows.length-1)+'개 보기</summary>'+variants+'</details>';
   }else list=rows.map(button).join('');
