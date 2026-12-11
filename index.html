@@ -272,12 +272,36 @@ function renderSeizures(d){
   }
   return '<div class="pc-section seizure-section">'+title+content+'</div>';
 }
+const costHome='https://sungwoo-cost.pages.dev';
+let readKey='';
+try{readKey=localStorage.getItem('cost-read-v1')||''}catch{}
+const grant=new URLSearchParams(location.hash.slice(1)).get('swcost');
+if(grant){
+ history.replaceState(null,'',location.pathname+location.search);
+ if(/^\d{13}\.[0-9a-f]{64}$/.test(grant)){readKey=grant;try{localStorage.setItem('cost-read-v1',grant)}catch{}}
+}
+async function loadDismantlingCost(node,card,v){
+ node.className='pc-section';
+ const connect=()=>{node.innerHTML='<strong>폐차 원가</strong><div>전용 원가표에서 「KASA 모바일 열기」를 눌러 이 기기를 연결하세요.</div>'};
+ if(!readKey){connect();return}
+ node.textContent='폐차 원가 조회 중…';
+ const q=new URLSearchParams({card:card||''});
+ if(v){q.set('scope','vehicle');for(const [p,k] of Object.entries({name:'차명',engine:'원동기형식',fuel:'연료',year:'연식'}))q.set(p,v[k]||'')}
+ try{
+  const r=await fetch(costHome+'/mobile/cost?'+q,{headers:{Authorization:'Bearer '+readKey},cache:'no-store'});
+  if(r.status===401){connect();return}if(!r.ok)throw Error();
+  const {rows,note}=await r.json();
+  node.innerHTML='<strong>폐차 원가 · 총해체금액</strong>'+(note?'<p>'+esc(note)+'</p>':'')+(rows.length?rows.map(c=>'<div class="compare-row"><span>'+esc([c.name,c.period,c.engine,c.fuel,c.litres,c.spec].filter(Boolean).join(' · '))+'</span><b style="white-space:nowrap">'+(c.amount==null?'원가 미입력':esc(Number(c.amount).toLocaleString('ko-KR'))+'원')+'</b></div>').join(''):'<p>일치하는 원가 행이 없습니다.</p>');
+ }catch{node.textContent='폐차 원가를 불러오지 못했습니다. 다시 조회하세요.'}
+}
+
 function render(d,fromHistory=false){
   if(d.status!=='ok'){setStatus('조회 실패 · '+(d.error||'알 수 없는 오류'),'bad');return}
   const v=d.vehicle||{};
   const isStarex=String(v['차명']||'').includes('스타렉스');
   const regHtml=(isStarex&&v['최초등록일'])?'<div class="kv"><small>최초등록일</small><b>'+esc(v['최초등록일'])+'</b></div>':'';
   $('#result').innerHTML='<div class="plate">'+esc(v['등록번호']||d.plate||'-')+'</div><div class="car">'+esc(v['차명']||'차명 없음')+'</div><div class="grid"><div class="kv"><small>연식</small><b>'+esc(v['연식']||'-')+'</b></div><div class="kv"><small>주행거리</small><b>'+esc(v['주행거리']||'-')+'</b></div><div class="kv"><small>연료</small><b>'+esc(v['연료']||'-')+'</b></div><div class="kv"><small>엔진</small><b>'+esc(v['원동기형식']||'-')+'</b></div>'+regHtml+'</div><div class="muted" style="margin-top:10px">VIN '+esc(v['차대번호']||'-')+' · '+esc(v['색상']||'')+'</div>'+renderPriceCard(resolvedVehiclePriceCard(d,v))+renderSeizures(d);
+  const cost=document.createElement('section');$('#result').append(cost);loadDismantlingCost(cost,vehiclePriceOverride(v)?'그랜저 HG 가솔린 3.0':resolvedVehiclePriceCard(d,v)?.title,v);
   $('#result').classList.remove('hidden');
   setStatus(fromHistory?'오늘 조회 내역을 불러왔습니다.':'조회 완료 · NAS KASA 결과를 받았습니다.','ok');
 }
@@ -327,6 +351,7 @@ function showModelPrice(name,data){
   const c=compactDbCard(name,data);
   const meta=window.SUNGWOO_PRICE_DB_META||{};
   $('#modelResult').innerHTML='<div class="muted" style="font-weight:800">가격표 데이터베이스 조회 · 알루미늄휠 기준</div>'+renderPriceCard(c)+'<div class="muted" style="margin-top:12px">DB 기준일 '+esc(meta.effectiveDate||'-')+'</div>';
+  const cost=document.createElement('section');$('#modelResult').append(cost);loadDismantlingCost(cost,name);
   $('#modelResult').classList.remove('hidden');
   $('#modelResult').scrollIntoView({behavior:'smooth',block:'start'});
 }
@@ -404,4 +429,5 @@ refreshServerStatus();
 setInterval(refreshServerStatus,15000);
 })();
 </script></body></html>
+
 
