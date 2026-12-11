@@ -18,7 +18,7 @@
 <div class="card"><div class="row"><input id="plate" class="grow" placeholder="차량번호 예: 24도5843" autocomplete="off"><button id="lookup">조회</button></div><div id="lookupStatus" class="status">준비 완료 · 차량번호를 입력하세요.</div></div>
 
 <div class="card">
-  <div class="model-search-head"><div><b>모델명 가격 조회</b><div id="priceDbMeta" class="muted" style="margin-top:3px">가격표 DB 불러오는 중…</div></div><span class="db-label">DB 검색</span></div>
+  <div class="model-search-head"><div><b>모델명 가격·원가 조회</b><div id="priceDbMeta" class="muted" style="margin-top:3px">가격표 DB 불러오는 중…</div></div><span class="db-label">DB 검색</span></div>
   <div class="row" style="margin-top:10px"><input id="modelQuery" class="grow" placeholder="예: 모닝, 포터, K5, 에쿠스" autocomplete="off"><button id="modelSearchBtn" class="secondary">검색</button></div>
   <div id="modelMatches" class="model-results hidden"></div>
 </div>
@@ -300,12 +300,14 @@ const sharedRowIds={"코란도": [10353, 10543, 10544], "무쏘": [10416, 10551,
 function sharedGroup(card){
  return Object.entries(sharedModels).find(([key])=>card===key||card?.startsWith(key+' '));
 }
-async function loadDismantlingCost(node,card,v,model){
+async function loadDismantlingCost(node,card,v,model,liveName){
  node.className='pc-section';
  const connect=()=>{node.innerHTML='<strong>폐차 원가</strong><div>전용 원가표에서 「KASA 모바일 열기」를 눌러 이 기기를 연결하세요.</div>'};
  if(!readKey){connect();return}
  node.textContent='폐차 원가 조회 중…';
  const q=new URLSearchParams({card:card||''});
+ if(!v){q.set('scope','prefer-model');q.set('model',card)}
+ if(liveName){q.set('scope','model');q.set('model',liveName)}
  if(v){q.set('scope','vehicle');for(const [p,k] of Object.entries({name:'차명',engine:'원동기형식',fuel:'연료',year:'연식'}))q.set(p,v[k]||'')}
  try{
   const r=await fetch(costHome+'/mobile/cost?'+q,{headers:{Authorization:'Bearer '+readKey},cache:'no-store'});
@@ -313,7 +315,7 @@ async function loadDismantlingCost(node,card,v,model){
   const result=await r.json(),note=result.note;
   const vehicleModels=v?sharedGroup(card)?.[1].filter(m=>modelText(v['차명']).includes(modelText(m))):null;
   const wanted=model||(vehicleModels?.length===1?vehicleModels[0]:'');
-  const rows=wanted?result.rows.filter(c=>(sharedRowIds[wanted]?.includes(c.id)||(!Object.values(sharedRowIds).some(ids=>ids.includes(c.id))&&modelText(c.name).includes(modelText(wanted))))):result.rows;
+  const rows=wanted&&!v&&!liveName?result.rows.filter(c=>(sharedRowIds[wanted]?.includes(c.id)||(!Object.values(sharedRowIds).some(ids=>ids.includes(c.id))&&modelText(c.name).includes(modelText(wanted))))):result.rows;
   node.innerHTML='<strong>폐차 원가 · 총해체금액</strong>'+(note?'<p>'+esc(note)+'</p>':'')+(rows.length?rows.map(c=>'<div class="compare-row"><span>'+esc([c.name,c.period,c.engine,c.fuel,c.litres,c.spec].filter(Boolean).join(' · '))+'</span><b style="white-space:nowrap">'+(c.amount==null?'원가 미입력':esc(Number(c.amount).toLocaleString('ko-KR'))+'원')+'</b></div>').join(''):'<p>일치하는 원가 행이 없습니다.</p>');
  }catch{node.textContent='폐차 원가를 불러오지 못했습니다. 다시 조회하세요.'}
 }
@@ -381,31 +383,58 @@ function modelSearchRows(query){
     });
   }).filter(Boolean).sort((a,b)=>a.score-b.score||a.name.length-b.name.length||a.name.localeCompare(b.name,'ko')).slice(0,40);
 }
-function renderModelMatches(query){
-  const box=$('#modelMatches');
-  const rows=modelSearchRows(query);
+let searchSequence=0,searchTimer;
+function paintModelMatches(box,rows,status=''){
   box._rows=rows;
-  $('#modelResult').classList.add('hidden');
-  if(!String(query||'').trim()){box.classList.add('hidden');box.innerHTML='';return}
   box.classList.remove('hidden');
-  if(!rows.length){box.innerHTML='<div class="model-empty">일치하는 가격표 모델이 없습니다.</div>';return}
-  box.innerHTML=rows.map((r,i)=>'<button class="model-item" data-mi="'+i+'"><span class="model-name">'+esc(r.name)+'</span><span class="model-price">'+esc(modelDbPriceText(r.name,r.data))+'</span></button>').join('');
-  box._rows=rows;
+  box.innerHTML=rows.map((r,i)=>'<button class="model-item" data-mi="'+i+'"><span class="model-name">'+esc(r.name)+'</span><span class="model-price">'+esc(r.data?modelDbPriceText(r.name,r.data):'폐차 원가')+'</span></button>').join('')+(status?'<div class="model-empty">'+esc(status)+'</div>':'');
 }
-function showModelPrice(name,data,card=name,model){
-  const c=compactDbCard(name,data);
-  const meta=window.SUNGWOO_PRICE_DB_META||{};
-  $('#modelResult').innerHTML='<div class="muted" style="font-weight:800">가격표 데이터베이스 조회 · 알루미늄휠 기준</div>'+renderPriceCard(c)+'<div class="muted" style="margin-top:12px">DB 기준일 '+esc(meta.effectiveDate||'-')+'</div>';
-  const cost=document.createElement('section');$('#modelResult').append(cost);loadDismantlingCost(cost,card,null,model);
-  $('#modelResult').classList.remove('hidden');
-  $('#modelResult').scrollIntoView({behavior:'smooth',block:'start'});
+function mergeMatches(prices,names){
+  const rows=prices.map(p=>({...p}));
+  for(const name of names){
+    const hit=rows.find(p=>modelText(p.name)===modelText(name));
+    if(hit)hit.liveName=name;
+    else rows.push({name,liveName:name});
+  }
+  return rows;
 }
-function runModelSearch(){
-  const q=$('#modelQuery').value;
-  renderModelMatches(q);
-  const rows=$('#modelMatches')._rows||[];
-  if(rows.length===1)showModelPrice(rows[0].name,rows[0].data,rows[0].card,rows[0].model);
+function renderModelMatches(query,open=false){
+  const box=$('#modelMatches'),seq=++searchSequence;
+  clearTimeout(searchTimer);
+  $('#modelResult').classList.add('hidden');
+  const queryText=String(query||'').trim();
+  if(!queryText){box._rows=[];box.classList.add('hidden');box.innerHTML='';return}
+  const prices=modelSearchRows(queryText);
+  const finish=(names,status='')=>{
+    if(searchSequence!==seq)return;
+    const rows=mergeMatches(prices,names);
+    rows.sort((a,b)=>Number(modelText(b.name)===modelText(queryText))-Number(modelText(a.name)===modelText(queryText)));
+    paintModelMatches(box,rows,status||(!rows.length?'일치하는 차종이 없습니다.':''));
+    const exact=rows.filter(r=>modelText(r.name)===modelText(queryText));
+    if(open&&(exact.length===1||rows.length===1))showModelPrice(exact[0]||rows[0]);
+  };
+  if(!readKey){finish([],'원가표의 「KASA 모바일 열기」로 연결하면 원가 차종도 검색됩니다.');return}
+  paintModelMatches(box,prices,'원가표 검색 중…');
+  searchTimer=setTimeout(async()=>{
+    try{
+      const q=new URLSearchParams({scope:'names',model:queryText});
+      const r=await fetch(costHome+'/mobile/cost?'+q,{headers:{Authorization:'Bearer '+readKey},cache:'no-store'});
+      if(!r.ok)throw Error(r.status===401?'원가표에서 KASA 모바일을 다시 연결하세요.':'원가표 검색 실패 · 다시 조회하세요.');
+      const result=await r.json();if(!Array.isArray(result.names))throw Error('원가표 검색을 다시 시도하세요.');
+      finish(result.names);
+    }catch(e){finish([],e.message)}
+  },open?0:240);
 }
+function showModelPrice(row){
+  ++searchSequence;
+  clearTimeout(searchTimer);
+  const {name,data,card,model,liveName}=row,host=$('#modelResult');
+  host.innerHTML=data?'<div class="muted">가격표 데이터베이스 조회 · 알루미늄휠 기준</div>'+renderPriceCard(compactDbCard(name,data)):'<strong>'+esc(name)+'</strong>';
+  const cost=document.createElement('section');host.append(cost);
+  loadDismantlingCost(cost,card||name,null,model,liveName);
+  host.classList.remove('hidden');host.scrollIntoView({behavior:'smooth',block:'start'});
+}
+function runModelSearch(){renderModelMatches($('#modelQuery').value,true)}
 
 async function lookup(){
   const plate=$('#plate').value.replace(/\s+/g,'').trim();
@@ -466,7 +495,7 @@ $('#lookup').onclick=lookup;
 $('#modelSearchBtn').onclick=runModelSearch;
 $('#modelQuery').addEventListener('input',e=>renderModelMatches(e.target.value));
 $('#modelQuery').addEventListener('keydown',e=>{if(e.key==='Enter')runModelSearch()});
-$('#modelMatches').addEventListener('click',e=>{const b=e.target.closest('[data-mi]');if(!b)return;const rows=$('#modelMatches')._rows||[];const r=rows[Number(b.dataset.mi)];if(r)showModelPrice(r.name,r.data,r.card,r.model);});
+$('#modelMatches').addEventListener('click',e=>{const b=e.target.closest('[data-mi]');if(!b)return;const rows=$('#modelMatches')._rows||[];const r=rows[Number(b.dataset.mi)];if(r)showModelPrice(r);});
 $('#plate').addEventListener('keydown',e=>{if(e.key==='Enter')lookup()});
 $('#refreshHistory').onclick=()=>loadHistory();
 $('#historyList').addEventListener('click',e=>{const b=e.target.closest('[data-hi]');if(!b)return;const item=historyItems[Number(b.dataset.hi)];if(item){render(item,true);$('#result').scrollIntoView({behavior:'smooth',block:'start'});}});
@@ -474,6 +503,7 @@ refreshServerStatus();
 setInterval(refreshServerStatus,15000);
 })();
 </script></body></html>
+
 
 
 
