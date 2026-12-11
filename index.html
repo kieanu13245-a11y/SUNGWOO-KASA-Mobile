@@ -16,6 +16,7 @@
 <body><div class="wrap">
 <div class="head"><h1>SUNGWOO KASA 모바일 조회</h1><p>여러 명이 동시에 조회해도 순서대로 자동 처리</p></div>
 <div class="card"><div class="row"><input id="plate" class="grow" placeholder="차량번호 예: 24도5843" autocomplete="off"><button id="lookup">조회</button></div><div id="lookupStatus" class="status">준비 완료 · 차량번호를 입력하세요.</div></div>
+<div id="result" class="card hidden"></div>
 
 <div class="card">
   <div class="model-search-head"><div><b>모델명 가격·원가 조회</b><div id="priceDbMeta" class="muted" style="margin-top:3px">가격표 DB 불러오는 중…</div></div><span class="db-label">DB 검색</span></div>
@@ -23,7 +24,6 @@
   <div id="modelMatches" class="model-results hidden"></div>
 </div>
 <div id="modelResult" class="card hidden"></div>
-<div id="result" class="card hidden"></div>
 <div class="card">
   <div class="collapse-head">
     <div><b>오늘 조회 내역</b><div id="historyMeta" class="muted" style="margin-top:3px">열어서 확인</div></div>
