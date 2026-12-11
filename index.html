@@ -296,6 +296,7 @@ const sharedModels={
  'K9/제네시스/2세대 에쿠스':['K9','제네시스','에쿠스']
 };
 const modelText=s=>String(s||'').toUpperCase().replace(/\s+/g,'');
+const sharedRowIds={"코란도": [10353, 10543, 10544], "무쏘": [10416, 10551, 10552], "싼타페": [10364, 10365, 10366], "트라제": [10373, 10376, 10377], "스포티지": [10345, 10346, 10347, 10348, 10349, 10350], "쏘렌토": [10379, 10380, 10381, 10382], "투싼": [10417, 10418, 10419, 10420, 10421, 10422], "록스타": [10337, 10338], "레토나": [10339, 10340], "그랜저": [10287, 10288], "오피러스": [10297, 10298, 10299], "포르테": [10131, 10132, 10133], "i30": [10136, 10137, 10140, 10141], "카스타": [10326, 10327], "싼타모": [10328, 10329], "YF": [10230, 10231, 10232, 10233, 10234, 10235, 10236], "K5": [10241, 10242, 10243, 10244, 10245, 10246, 10247], "모하비": [10425, 10426], "베라크루즈": [10428, 10429], "알페온": [10263, 10264, 10265, 10266, 10514], "임팔라": [10267, 10268, 10519], "다이너스티": [10248, 10249, 10250], "포텐샤": [10251, 10252, 10253, 10254, 10255, 10256, 10257], "아카디아": [10258, 10507], "엔터프라이즈": [10259, 10260, 10261, 10262], "에쿠스": [10312], "제네시스": [10319, 10321], "K9": [10325]};
 function sharedGroup(card){
  return Object.entries(sharedModels).find(([key])=>card===key||card?.startsWith(key+' '));
 }
@@ -312,7 +313,7 @@ async function loadDismantlingCost(node,card,v,model){
   const result=await r.json(),note=result.note;
   const vehicleModels=v?sharedGroup(card)?.[1].filter(m=>modelText(v['차명']).includes(modelText(m))):null;
   const wanted=model||(vehicleModels?.length===1?vehicleModels[0]:'');
-  const rows=wanted?result.rows.filter(c=>modelText(c.name).includes(modelText(wanted))):result.rows;
+  const rows=wanted?result.rows.filter(c=>(sharedRowIds[wanted]?.includes(c.id)||(!Object.values(sharedRowIds).some(ids=>ids.includes(c.id))&&modelText(c.name).includes(modelText(wanted))))):result.rows;
   node.innerHTML='<strong>폐차 원가 · 총해체금액</strong>'+(note?'<p>'+esc(note)+'</p>':'')+(rows.length?rows.map(c=>'<div class="compare-row"><span>'+esc([c.name,c.period,c.engine,c.fuel,c.litres,c.spec].filter(Boolean).join(' · '))+'</span><b style="white-space:nowrap">'+(c.amount==null?'원가 미입력':esc(Number(c.amount).toLocaleString('ko-KR'))+'원')+'</b></div>').join(''):'<p>일치하는 원가 행이 없습니다.</p>');
  }catch{node.textContent='폐차 원가를 불러오지 못했습니다. 다시 조회하세요.'}
 }
@@ -322,7 +323,7 @@ function render(d,fromHistory=false){
   const v=d.vehicle||{};
   const isStarex=String(v['차명']||'').includes('스타렉스');
   const regHtml=(isStarex&&v['최초등록일'])?'<div class="kv"><small>최초등록일</small><b>'+esc(v['최초등록일'])+'</b></div>':'';
-  $('#result').innerHTML='<div class="plate">'+esc(v['등록번호']||d.plate||'-')+'</div><div class="car">'+esc(v['차명']||'차명 없음')+'</div><div class="grid"><div class="kv"><small>연식</small><b>'+esc(v['연식']||'-')+'</b></div><div class="kv"><small>주행거리</small><b>'+esc(v['주행거리']||'-')+'</b></div><div class="kv"><small>연료</small><b>'+esc(v['연료']||'-')+'</b></div><div class="kv"><small>엔진</small><b>'+esc(v['원동기형식']||'-')+'</b></div>'+regHtml+'</div><div class="muted" style="margin-top:10px">VIN '+esc(v['차대번호']||'-')+' · '+esc(v['색상']||'')+'</div>'+renderPriceCard(resolvedVehiclePriceCard(d,v))+renderSeizures(d);
+  $('#result').innerHTML='<div class="plate">'+esc(v['등록번호']||d.plate||'-')+'</div><div class="car">'+esc(v['차명']||'차명 없음')+'</div><div class="grid"><div class="kv"><small>연식</small><b>'+esc(v['연식']||'-')+'</b></div><div class="kv"><small>주행거리</small><b>'+esc(v['주행거리']||'-')+'</b></div><div class="kv"><small>연료</small><b>'+esc(v['연료']||'-')+'</b></div><div class="kv"><small>엔진</small><b>'+esc(v['원동기형식']||'-')+'</b></div>'+regHtml+'</div><div class="muted" style="margin-top:10px">VIN '+esc(v['차대번호']||'-')+' · '+esc(v['색상']||'')+'</div>'+renderPriceCard(vehicleDisplayCard(resolvedVehiclePriceCard(d,v),v))+renderSeizures(d);
   const cost=document.createElement('section');$('#result').append(cost);loadDismantlingCost(cost,vehiclePriceOverride(v)?'그랜저 HG 가솔린 3.0':resolvedVehiclePriceCard(d,v)?.title,v);
   $('#result').classList.remove('hidden');
   setStatus(fromHistory?'오늘 조회 내역을 불러왔습니다.':'조회 완료 · NAS KASA 결과를 받았습니다.','ok');
@@ -345,6 +346,15 @@ function modelDbPriceText(name,x){
   if(c.comparison.length)return c.comparison.slice(0,2).map(v=>v.label+' '+moneyText(v.value)).join(' · ');
   return '가격 확인';
 }
+function vehicleDisplayCard(card,v){
+  if(!card?.comparison?.length)return card;
+  const group=sharedGroup(card.title);
+  if(!group)return card;
+  const matched=group[1].filter(m=>modelText(v?.['차명']).includes(modelText(m)));
+  if(matched.length!==1)return card;
+  const others=group[1].filter(m=>m!==matched[0]);
+  return {...card,comparison:card.comparison.filter(row=>!others.some(m=>modelText(row.label).includes(modelText(m))))};
+}
 function modelSearchRows(query){
   const db=window.SUNGWOO_PRICE_DB||{};
   const q=String(query||'').trim().toLowerCase();
@@ -361,7 +371,13 @@ function modelSearchRows(query){
     else if(n.startsWith(q)||nc.startsWith(compact))score=1;
     else if(n.includes(q)||nc.includes(compact))score=2;
     else return null;
-    return {name,card,data,model,score};
+    if(model&&db[name]&&!fullGroup)return null;
+    let displayData=data;
+    if(model&&data.c){
+      const others=group[1].filter(m=>m!==model);
+      displayData={...data,c:data.c.filter(([label])=>!others.some(m=>modelText(label).includes(modelText(m))))};
+    }
+    return {name,card,data:displayData,model,score};
     });
   }).filter(Boolean).sort((a,b)=>a.score-b.score||a.name.length-b.name.length||a.name.localeCompare(b.name,'ko')).slice(0,40);
 }
@@ -458,5 +474,6 @@ refreshServerStatus();
 setInterval(refreshServerStatus,15000);
 })();
 </script></body></html>
+
 
 
