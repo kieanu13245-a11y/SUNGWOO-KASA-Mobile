@@ -318,6 +318,7 @@ async function loadDismantlingCost(node,card,v,model,liveName){
   const wanted=model||(vehicleModels?.length===1?vehicleModels[0]:'');
   const rows=wanted&&!v&&!liveName?result.rows.filter(c=>(sharedRowIds[wanted]?.includes(c.id)||(!Object.values(sharedRowIds).some(ids=>ids.includes(c.id))&&modelText(c.name).includes(modelText(wanted))))):result.rows;
   node.innerHTML='<strong>폐차 원가 · 총해체금액</strong>'+(note?'<p>'+esc(note)+'</p>':'')+(rows.length?rows.map(c=>'<div class="compare-row"><span>'+esc([c.name,c.period,c.engine,c.fuel,c.litres,c.spec].filter(Boolean).join(' · '))+'</span><b style="white-space:nowrap">'+(c.amount==null?'원가 미입력':esc(Number(c.amount).toLocaleString('ko-KR'))+'원')+'</b></div>').join(''):'<p>일치하는 원가 행이 없습니다.</p>');
+  return rows;
  }catch{node.textContent='폐차 원가를 불러오지 못했습니다. 다시 조회하세요.'}
 }
 
@@ -406,6 +407,13 @@ function mergeMatches(prices,names){
   }
   return rows;
 }
+function groupModelMatches(matches,query){
+  const key=modelText(query);
+  const primary=matches.find(r=>modelText(r.name)===key);
+  if(!primary)return matches;
+  const variants=matches.filter(r=>r!==primary);
+  return variants.length?[{...primary,variants}]:[primary];
+}
 function renderModelMatches(query,open=false){
   const box=$('#modelMatches'),seq=++searchSequence;
   clearTimeout(searchTimer);
@@ -416,15 +424,13 @@ function renderModelMatches(query,open=false){
   const finish=(names,status='')=>{
     if(searchSequence!==seq)return;
     const matches=mergeMatches(prices,names);
-    const hasSm5Card=modelText(queryText)==='SM5'&&matches.some(r=>r.card==='SM5'&&r.data);
-    const rows=hasSm5Card?matches.filter(r=>r.data||modelText(r.name)!=='구형SM5'):matches;
-    rows.sort((a,b)=>Number(modelText(b.name)===modelText(queryText))-Number(modelText(a.name)===modelText(queryText)));
+    const rows=groupModelMatches(matches,queryText);
     paintModelMatches(box,rows,status||(!rows.length?'일치하는 차종이 없습니다.':''),queryText);
     const exact=rows.filter(r=>modelText(r.name)===modelText(queryText));
-    if(open&&(exact.length===1||rows.length===1))showModelPrice(exact[0]||rows[0]);
+    if(open&&!rows[0]?.variants&&(exact.length===1||rows.length===1))showModelPrice(exact[0]||rows[0]);
   };
   if(!readKey){finish([],'원가표의 「KASA 모바일 열기」로 연결하면 원가 차종도 검색됩니다.');return}
-  paintModelMatches(box,prices,'원가표 검색 중…',queryText);
+  paintModelMatches(box,[],'원가표 검색 중…',queryText);
   searchTimer=setTimeout(async()=>{
     try{
       const q=new URLSearchParams({scope:'names',model:queryText});
@@ -441,7 +447,19 @@ function showModelPrice(row){
   const {name,data,card,model,liveName}=row,host=$('#modelResult');
   host.innerHTML=data?'<div class="muted">가격표 데이터베이스 조회 · 알루미늄휠 기준</div>'+renderPriceCard(compactDbCard(name,data)):'<strong>'+esc(name)+'</strong>';
   const cost=document.createElement('section');host.append(cost);
-  loadDismantlingCost(cost,card||name,null,model,liveName);
+  loadDismantlingCost(cost,card||name,null,model,liveName).then(shown=>{
+    if(!cost.isConnected||!row.variants)return;
+    const covered=new Set((shown||[]).map(c=>modelText(c.name)));
+    const more=row.variants.filter(r=>r.data||!covered.has(modelText(r.name)));
+    if(!more.length)return;
+    const section=document.createElement('section');section.className='pc-section';
+    section.innerHTML='<strong>세부 차종</strong>';
+    for(const variant of more){
+      const button=document.createElement('button');button.type='button';button.className='model-item';
+      button.textContent=variant.name;button.onclick=()=>showModelPrice(variant);section.append(button);
+    }
+    host.append(section);
+  });
   host.classList.remove('hidden');host.scrollIntoView({behavior:'smooth',block:'start'});
 }
 function runModelSearch(){renderModelMatches($('#modelQuery').value,true)}
