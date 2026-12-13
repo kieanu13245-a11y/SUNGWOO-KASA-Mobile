@@ -274,13 +274,7 @@ function renderSeizures(d){
   return '<div class="pc-section seizure-section">'+title+content+'</div>';
 }
 const costHome='https://sungwoo-cost.pages.dev';
-let readKey='';
-try{readKey=localStorage.getItem('cost-read-v1')||''}catch{}
-const grant=new URLSearchParams(location.hash.slice(1)).get('swcost');
-if(grant){
- history.replaceState(null,'',location.pathname+location.search);
- if(/^\d{13}\.[0-9a-f]{64}$/.test(grant)){readKey=grant;try{localStorage.setItem('cost-read-v1',grant)}catch{}}
-}
+if(new URLSearchParams(location.hash.slice(1)).has('swcost'))history.replaceState(null,'',location.pathname+location.search);
 const sharedModels={
  '싼타페/트라제':['싼타페','트라제'],
  '무쏘/코란도계열':['무쏘','코란도'],
@@ -303,16 +297,14 @@ function sharedGroup(card){
 }
 async function loadDismantlingCost(node,card,v,model,liveName){
  node.className='pc-section';
- const connect=()=>{node.innerHTML='<strong>폐차 원가</strong><div>전용 원가표에서 「KASA 모바일 열기」를 눌러 이 기기를 연결하세요.</div>'};
- if(!readKey){connect();return}
  node.textContent='폐차 원가 조회 중…';
  const q=new URLSearchParams({card:card||''});
  if(!v){q.set('scope','prefer-model');q.set('model',card)}
  if(liveName){q.set('scope','model');q.set('model',liveName)}
  if(v){q.set('scope','vehicle');for(const [p,k] of Object.entries({name:'차명',engine:'원동기형식',fuel:'연료',year:'연식'}))q.set(p,v[k]||'')}
  try{
-  const r=await fetch(costHome+'/mobile/cost?'+q,{headers:{Authorization:'Bearer '+readKey},cache:'no-store'});
-  if(r.status===401){connect();return}if(!r.ok)throw Error();
+  const r=await fetch(costHome+'/mobile/cost?'+q,{cache:'no-store'});
+  if(!r.ok)throw Error();
   const result=await r.json(),note=result.note;
   const vehicleModels=v?sharedGroup(card)?.[1].filter(m=>modelText(v['차명']).includes(modelText(m))):null;
   const wanted=model||(vehicleModels?.length===1?vehicleModels[0]:'');
@@ -429,13 +421,12 @@ function renderModelMatches(query,open=false){
     const exact=rows.filter(r=>modelText(r.name)===modelText(queryText));
     if(open&&!rows[0]?.variants&&(exact.length===1||rows.length===1))showModelPrice(exact[0]||rows[0]);
   };
-  if(!readKey){finish([],'원가표의 「KASA 모바일 열기」로 연결하면 원가 차종도 검색됩니다.');return}
   paintModelMatches(box,[],'원가표 검색 중…',queryText);
   searchTimer=setTimeout(async()=>{
     try{
       const q=new URLSearchParams({scope:'names',model:queryText});
-      const r=await fetch(costHome+'/mobile/cost?'+q,{headers:{Authorization:'Bearer '+readKey},cache:'no-store'});
-      if(!r.ok)throw Error(r.status===401?'원가표에서 KASA 모바일을 다시 연결하세요.':'원가표 검색 실패 · 다시 조회하세요.');
+      const r=await fetch(costHome+'/mobile/cost?'+q,{cache:'no-store'});
+      if(!r.ok)throw Error('원가표 검색 실패 · 다시 조회하세요.');
       const result=await r.json();if(!Array.isArray(result.names))throw Error('원가표 검색을 다시 시도하세요.');
       finish(result.names);
     }catch(e){finish([],e.message)}
