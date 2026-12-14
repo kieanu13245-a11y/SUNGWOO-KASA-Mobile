@@ -295,7 +295,12 @@ const sharedRowIds={"코란도": [10353, 10543, 10544], "무쏘": [10416, 10551,
 function sharedGroup(card){
  return Object.entries(sharedModels).find(([key])=>card===key||card?.startsWith(key+' '));
 }
-async function loadDismantlingCost(node,card,v,model,liveName){
+function matchesCostDisplacement(row, family, litres){
+  const label=String(row?.litres||'').trim().replace(/\s+/g,'').replace(/[ℓℒ]/g,'L');
+  return modelText(row?.name).includes(modelText(family))&&
+    (label.toUpperCase()===litres||label.toUpperCase()===litres+'L');
+}
+async function loadDismantlingCost(node,card,v,model,liveName,litres){
  node.className='pc-section';
  node.textContent='폐차 원가 조회 중…';
  const q=new URLSearchParams({card:card||''});
@@ -308,7 +313,8 @@ async function loadDismantlingCost(node,card,v,model,liveName){
   const result=await r.json(),note=result.note;
   const vehicleModels=v?sharedGroup(card)?.[1].filter(m=>modelText(v['차명']).includes(modelText(m))):null;
   const wanted=model||(vehicleModels?.length===1?vehicleModels[0]:'');
-  const rows=wanted&&!v&&!liveName?result.rows.filter(c=>(sharedRowIds[wanted]?.includes(c.id)||(!Object.values(sharedRowIds).some(ids=>ids.includes(c.id))&&modelText(c.name).includes(modelText(wanted))))):result.rows;
+  let rows=wanted&&!v&&!liveName?result.rows.filter(c=>(sharedRowIds[wanted]?.includes(c.id)||(!Object.values(sharedRowIds).some(ids=>ids.includes(c.id))&&modelText(c.name).includes(modelText(wanted))))):result.rows;
+  if(litres)rows=rows.filter(row=>matchesCostDisplacement(row,liveName,litres));
   node.innerHTML='<strong>폐차 원가 · 총해체금액</strong>'+(note?'<p>'+esc(note)+'</p>':'')+(rows.length?rows.map(c=>'<div class="compare-row"><span>'+esc([c.name,c.period,c.engine,c.fuel,c.litres,c.spec].filter(Boolean).join(' · '))+'</span><b style="white-space:nowrap">'+(c.amount==null?'원가 미입력':esc(Number(c.amount).toLocaleString('ko-KR'))+'원')+'</b></div>').join(''):'<p>일치하는 원가 행이 없습니다.</p>');
   return rows;
  }catch{node.textContent='폐차 원가를 불러오지 못했습니다. 다시 조회하세요.'}
@@ -406,12 +412,30 @@ function groupModelMatches(matches,query){
   const variants=matches.filter(r=>r!==primary);
   return variants.length?[{...primary,variants}]:[primary];
 }
+function opirusEngineMatches(query){
+  const key=modelText(query),family='오피러스';
+  if(!/^오피러스(?:(?:2\.7|3\.3|3\.8)L?|3\.3\/3\.8)?$/.test(key))return null;
+  const db=window.SUNGWOO_PRICE_DB||{};
+  const rows=['2.7','3.3','3.8'].map(litres=>{
+    const card=litres==='2.7'?'그랜저 TG/오피러스 2.7':'오피러스 3.3/3.8';
+    return {name:family+' '+litres,card,data:db[card],liveName:family,litres};
+  });
+  if(key===family)return rows;
+  if(key===family+'3.3/3.8')return rows.slice(1);
+  return rows.filter(row=>modelText(row.name)===key.replace(/L$/,''));
+}
 function renderModelMatches(query,open=false){
   const box=$('#modelMatches'),seq=++searchSequence;
   clearTimeout(searchTimer);
   $('#modelResult').classList.add('hidden');
   const queryText=String(query||'').trim();
   if(!queryText){box._rows=[];box.classList.add('hidden');box.innerHTML='';return}
+  const engines=opirusEngineMatches(queryText);
+  if(engines){
+    paintModelMatches(box,engines,'',queryText);
+    if(open&&engines.length===1)showModelPrice(engines[0]);
+    return;
+  }
   const prices=modelSearchRows(queryText);
   const finish=(names,status='')=>{
     if(searchSequence!==seq)return;
@@ -437,7 +461,7 @@ function renderModelMatches(query,open=false){
 function showModelPrice(row){
   ++searchSequence;
   clearTimeout(searchTimer);
-  const {name,data,card,model,liveName}=row,host=$('#modelResult');
+  const {name,data,card,model,liveName,litres}=row,host=$('#modelResult');
   host.innerHTML=data?'<div class="muted">가격표 데이터베이스 조회 · 알루미늄휠 기준</div>'+renderPriceCard(compactDbCard(name,data)):'<strong>'+esc(name)+'</strong>';
   const priceVariants=!data?(row.variants||[]).filter(v=>v.data):[];
   if(priceVariants.length){
@@ -447,7 +471,7 @@ function showModelPrice(row){
     host.append(prices);
   }
   const cost=document.createElement('section');host.append(cost);
-  loadDismantlingCost(cost,card||name,null,model,liveName).then(shown=>{
+  loadDismantlingCost(cost,card||name,null,model,liveName,litres).then(shown=>{
     if(!cost.isConnected||!row.variants)return;
     const covered=new Set((shown||[]).map(c=>modelText(c.name)));
     const more=row.variants.filter(r=>r.data||!covered.has(modelText(r.name)));
