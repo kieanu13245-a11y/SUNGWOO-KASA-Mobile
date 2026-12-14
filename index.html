@@ -387,10 +387,10 @@ let searchSequence=0,searchTimer;
 function paintModelMatches(box,rows,status='',query=''){
   box._rows=rows;
   box.classList.remove('hidden');
-  const button=(r,i)=>'<button class="model-item" data-mi="'+i+'"><span class="model-name">'+esc(r.name)+'</span><span class="model-price">'+esc(r.data?modelDbPriceText(r.name,r.data):r.variants?.some(v=>v.data)?'가격표 · 폐차 원가':'폐차 원가')+'</span></button>';
+  const button=(r,i)=>'<button class="model-item" data-mi="'+i+'"><span class="model-name">'+esc(r.name)+'</span><span class="model-price">'+esc(r.data?modelDbPriceText(r.name,r.data):'폐차 원가')+'</span></button>';
   const primary=rows.findIndex(r=>modelText(r.name)===modelText(query));
   let list;
-  if(primary>=0&&rows.length>3){
+  if(primary>=0&&rows.length>3&&!rows.some(r=>r.data)){
     const variants=rows.map((r,i)=>i===primary?'':button(r,i)).join('');
     list=button(rows[primary],primary)+'<details><summary class="model-variants">세부 차종 '+(rows.length-1)+'개 보기</summary>'+variants+'</details>';
   }else list=rows.map(button).join('');
@@ -406,6 +406,8 @@ function mergeMatches(prices,names){
   return rows;
 }
 function groupModelMatches(matches,query){
+  const priced=matches.filter(r=>r.data);
+  if(priced.length)return [...priced,...matches.filter(r=>!r.data)];
   const key=modelText(query);
   const primary=matches.find(r=>modelText(r.name)===key);
   if(!primary)return matches;
@@ -442,20 +444,21 @@ function renderModelMatches(query,open=false){
     const matches=mergeMatches(prices,names);
     const rows=groupModelMatches(matches,queryText);
     paintModelMatches(box,rows,status||(!rows.length?'일치하는 차종이 없습니다.':''),queryText);
-    const exact=rows.filter(r=>modelText(r.name)===modelText(queryText));
-    const first=exact[0]||rows[0];
-    const groupedPrice=!first?.data&&first?.variants?.some(v=>v.data);
-    if(open&&(!first?.variants||groupedPrice)&&(exact.length===1||rows.length===1))showModelPrice(first);
+    if(open&&rows.length===1&&!rows[0].variants)showModelPrice(rows[0]);
   };
-  paintModelMatches(box,[],'원가표 검색 중…',queryText);
+  paintModelMatches(box,groupModelMatches(prices,queryText),'원가표 검색 중…',queryText);
   searchTimer=setTimeout(async()=>{
+    const controller=new AbortController();
+    const expiry=setTimeout(()=>controller.abort(),4500);
     try{
       const q=new URLSearchParams({scope:'names',model:queryText});
-      const r=await fetch(costHome+'/mobile/cost?'+q,{cache:'no-store'});
+      const r=await fetch(costHome+'/mobile/cost?'+q,{cache:'no-store',signal:controller.signal});
       if(!r.ok)throw Error('원가표 검색 실패 · 다시 조회하세요.');
       const result=await r.json();if(!Array.isArray(result.names))throw Error('원가표 검색을 다시 시도하세요.');
       finish(result.names);
-    }catch(e){finish([],e.message)}
+    }catch(e){
+      finish([],controller.signal.aborted?'원가표 응답 지연 · 다시 조회하세요.':e.message);
+    }finally{clearTimeout(expiry)}
   },open?0:240);
 }
 function showModelPrice(row){
@@ -463,13 +466,6 @@ function showModelPrice(row){
   clearTimeout(searchTimer);
   const {name,data,card,model,liveName,litres}=row,host=$('#modelResult');
   host.innerHTML=data?'<div class="muted">가격표 데이터베이스 조회 · 알루미늄휠 기준</div>'+renderPriceCard(compactDbCard(name,data)):'<strong>'+esc(name)+'</strong>';
-  const priceVariants=!data?(row.variants||[]).filter(v=>v.data):[];
-  if(priceVariants.length){
-    const prices=document.createElement('section');
-    prices.innerHTML='<div class="muted">가격표 데이터베이스 조회 · 알루미늄휠 기준</div>'+
-      priceVariants.map(v=>renderPriceCard(compactDbCard(v.name,v.data))).join('');
-    host.append(prices);
-  }
   const cost=document.createElement('section');host.append(cost);
   loadDismantlingCost(cost,card||name,null,model,liveName,litres).then(shown=>{
     if(!cost.isConnected||!row.variants)return;
