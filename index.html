@@ -381,7 +381,7 @@ let searchSequence=0,searchTimer;
 function paintModelMatches(box,rows,status='',query=''){
   box._rows=rows;
   box.classList.remove('hidden');
-  const button=(r,i)=>'<button class="model-item" data-mi="'+i+'"><span class="model-name">'+esc(r.name)+'</span><span class="model-price">'+esc(r.data?modelDbPriceText(r.name,r.data):'폐차 원가')+'</span></button>';
+  const button=(r,i)=>'<button class="model-item" data-mi="'+i+'"><span class="model-name">'+esc(r.name)+'</span><span class="model-price">'+esc(r.data?modelDbPriceText(r.name,r.data):r.variants?.some(v=>v.data)?'가격표 · 폐차 원가':'폐차 원가')+'</span></button>';
   const primary=rows.findIndex(r=>modelText(r.name)===modelText(query));
   let list;
   if(primary>=0&&rows.length>3){
@@ -419,7 +419,9 @@ function renderModelMatches(query,open=false){
     const rows=groupModelMatches(matches,queryText);
     paintModelMatches(box,rows,status||(!rows.length?'일치하는 차종이 없습니다.':''),queryText);
     const exact=rows.filter(r=>modelText(r.name)===modelText(queryText));
-    if(open&&!rows[0]?.variants&&(exact.length===1||rows.length===1))showModelPrice(exact[0]||rows[0]);
+    const first=exact[0]||rows[0];
+    const groupedPrice=!first?.data&&first?.variants?.some(v=>v.data);
+    if(open&&(!first?.variants||groupedPrice)&&(exact.length===1||rows.length===1))showModelPrice(first);
   };
   paintModelMatches(box,[],'원가표 검색 중…',queryText);
   searchTimer=setTimeout(async()=>{
@@ -437,6 +439,13 @@ function showModelPrice(row){
   clearTimeout(searchTimer);
   const {name,data,card,model,liveName}=row,host=$('#modelResult');
   host.innerHTML=data?'<div class="muted">가격표 데이터베이스 조회 · 알루미늄휠 기준</div>'+renderPriceCard(compactDbCard(name,data)):'<strong>'+esc(name)+'</strong>';
+  const priceVariants=!data?(row.variants||[]).filter(v=>v.data):[];
+  if(priceVariants.length){
+    const prices=document.createElement('section');
+    prices.innerHTML='<div class="muted">가격표 데이터베이스 조회 · 알루미늄휠 기준</div>'+
+      priceVariants.map(v=>renderPriceCard(compactDbCard(v.name,v.data))).join('');
+    host.append(prices);
+  }
   const cost=document.createElement('section');host.append(cost);
   loadDismantlingCost(cost,card||name,null,model,liveName).then(shown=>{
     if(!cost.isConnected||!row.variants)return;
