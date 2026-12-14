@@ -300,6 +300,15 @@ function matchesCostDisplacement(row, family, litres){
   return modelText(row?.name).includes(modelText(family))&&
     (label.toUpperCase()===litres||label.toUpperCase()===litres+'L');
 }
+function santaFeCmPeriodMatches(row,card){
+  const mode=modelText(card);
+  if(!['싼타페CM~2009','싼타페CM2010+'].includes(mode))return true;
+  const period=String(row?.period||'').trim().replace(/\s+/g,'');
+  const range=period.match(/^((?:19|20)\d{2})(?:[.-]\d{1,2})?[~〜～–—-]((?:19|20)\d{2})(?:[.-]\d{1,2})?$/);
+  if(!range)return false;
+  const from=Number(range[1]),to=Number(range[2]);
+  return from<=to&&(mode.endsWith('~2009')?from<=2009:to>=2010);
+}
 async function loadDismantlingCost(node,card,v,model,liveName,litres){
  node.className='pc-section';
  node.textContent='폐차 원가 조회 중…';
@@ -315,6 +324,7 @@ async function loadDismantlingCost(node,card,v,model,liveName,litres){
   const wanted=model||(vehicleModels?.length===1?vehicleModels[0]:'');
   let rows=wanted&&!v&&!liveName?result.rows.filter(c=>(sharedRowIds[wanted]?.includes(c.id)||(!Object.values(sharedRowIds).some(ids=>ids.includes(c.id))&&modelText(c.name).includes(modelText(wanted))))):result.rows;
   if(litres)rows=rows.filter(row=>matchesCostDisplacement(row,liveName,litres));
+  if(!v)rows=rows.filter(row=>santaFeCmPeriodMatches(row,card));
   node.innerHTML='<strong>폐차 원가 · 총해체금액</strong>'+(note?'<p>'+esc(note)+'</p>':'')+(rows.length?rows.map(c=>'<div class="compare-row"><span>'+esc([c.name,c.period,c.engine,c.fuel,c.litres,c.spec].filter(Boolean).join(' · '))+'</span><b style="white-space:nowrap">'+(c.amount==null?'원가 미입력':esc(Number(c.amount).toLocaleString('ko-KR'))+'원')+'</b></div>').join(''):'<p>일치하는 원가 행이 없습니다.</p>');
   return rows;
  }catch{node.textContent='폐차 원가를 불러오지 못했습니다. 다시 조회하세요.'}
