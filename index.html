@@ -384,35 +384,20 @@ function modelSearchRows(query){
   }).filter(Boolean).sort((a,b)=>a.score-b.score||a.name.length-b.name.length||a.name.localeCompare(b.name,'ko')).slice(0,40);
 }
 let searchSequence=0,searchTimer;
-function paintModelMatches(box,rows,status='',query=''){
+function paintModelMatches(box,rows,status=''){
   box._rows=rows;
   box.classList.remove('hidden');
-  const button=(r,i)=>'<button class="model-item" data-mi="'+i+'"><span class="model-name">'+esc(r.name)+'</span><span class="model-price">'+esc(r.data?modelDbPriceText(r.name,r.data):'폐차 원가')+'</span></button>';
-  const primary=rows.findIndex(r=>modelText(r.name)===modelText(query));
-  let list;
-  if(primary>=0&&rows.length>3&&!rows.some(r=>r.data)){
-    const variants=rows.map((r,i)=>i===primary?'':button(r,i)).join('');
-    list=button(rows[primary],primary)+'<details><summary class="model-variants">세부 차종 '+(rows.length-1)+'개 보기</summary>'+variants+'</details>';
-  }else list=rows.map(button).join('');
-  box.innerHTML=list+(status?'<div class="model-empty">'+esc(status)+'</div>':'');
+  const button=(r,i)=>'<button class="model-item" data-mi="'+i+'"><span class="model-name">'+esc(r.name)+'</span>'+
+    (r.data?'<span class="model-price">'+esc(modelDbPriceText(r.name,r.data))+'</span>':'')+'</button>';
+  box.innerHTML=rows.map(button).join('')+(status?'<div class="model-empty">'+esc(status)+'</div>':'');
 }
-function mergeMatches(prices,names){
-  const rows=prices.map(p=>({...p}));
-  for(const name of names){
-    const hit=rows.find(p=>modelText(p.name)===modelText(name));
-    if(hit)hit.liveName=name;
-    else rows.push({name,liveName:name});
-  }
-  return rows;
-}
-function groupModelMatches(matches,query){
-  const priced=matches.filter(r=>r.data);
-  if(priced.length)return [...priced,...matches.filter(r=>!r.data)];
-  const key=modelText(query);
-  const primary=matches.find(r=>modelText(r.name)===key);
-  if(!primary)return matches;
-  const variants=matches.filter(r=>r!==primary);
-  return variants.length?[{...primary,variants}]:[primary];
+function modelListRows(prices,names){
+  const exactCostNames=new Map(names.map(name=>[modelText(name),name]));
+  if(prices.length)return prices.map(row=>{
+    const liveName=exactCostNames.get(modelText(row.name));
+    return liveName?{...row,liveName}:row;
+  });
+  return [...exactCostNames.values()].filter(Boolean).map(name=>({name,liveName:name}));
 }
 function opirusEngineMatches(query){
   const key=modelText(query),family='오피러스';
@@ -434,19 +419,16 @@ function renderModelMatches(query,open=false){
   if(!queryText){box._rows=[];box.classList.add('hidden');box.innerHTML='';return}
   const engines=opirusEngineMatches(queryText);
   if(engines){
-    paintModelMatches(box,engines,'',queryText);
-    if(open&&engines.length===1)showModelPrice(engines[0]);
+    paintModelMatches(box,engines);
     return;
   }
   const prices=modelSearchRows(queryText);
   const finish=(names,status='')=>{
     if(searchSequence!==seq)return;
-    const matches=mergeMatches(prices,names);
-    const rows=groupModelMatches(matches,queryText);
-    paintModelMatches(box,rows,status||(!rows.length?'일치하는 차종이 없습니다.':''),queryText);
-    if(open&&rows.length===1&&!rows[0].variants)showModelPrice(rows[0]);
+    const rows=modelListRows(prices,names);
+    paintModelMatches(box,rows,rows.length?'':(status||'일치하는 차종이 없습니다.'));
   };
-  paintModelMatches(box,groupModelMatches(prices,queryText),'원가표 검색 중…',queryText);
+  paintModelMatches(box,prices,prices.length?'':'차종 검색 중…');
   searchTimer=setTimeout(async()=>{
     const controller=new AbortController();
     const expiry=setTimeout(()=>controller.abort(),4500);
@@ -467,19 +449,7 @@ function showModelPrice(row){
   const {name,data,card,model,liveName,litres}=row,host=$('#modelResult');
   host.innerHTML=data?'<div class="muted">가격표 데이터베이스 조회 · 알루미늄휠 기준</div>'+renderPriceCard(compactDbCard(name,data)):'<strong>'+esc(name)+'</strong>';
   const cost=document.createElement('section');host.append(cost);
-  loadDismantlingCost(cost,card||name,null,model,liveName,litres).then(shown=>{
-    if(!cost.isConnected||!row.variants)return;
-    const covered=new Set((shown||[]).map(c=>modelText(c.name)));
-    const more=row.variants.filter(r=>r.data||!covered.has(modelText(r.name)));
-    if(!more.length)return;
-    const section=document.createElement('section');section.className='pc-section';
-    section.innerHTML='<strong>세부 차종</strong>';
-    for(const variant of more){
-      const button=document.createElement('button');button.type='button';button.className='model-item';
-      button.textContent=variant.name;button.onclick=()=>showModelPrice(variant);section.append(button);
-    }
-    host.append(section);
-  });
+  loadDismantlingCost(cost,card||name,null,model,liveName,litres);
   host.classList.remove('hidden');host.scrollIntoView({behavior:'smooth',block:'start'});
 }
 function runModelSearch(){renderModelMatches($('#modelQuery').value,true)}
