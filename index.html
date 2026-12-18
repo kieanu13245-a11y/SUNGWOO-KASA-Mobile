@@ -465,6 +465,7 @@ function showModelPrice(row){
 function runModelSearch(){renderModelMatches($('#modelQuery').value,true)}
 
 async function lookup(){
+  const clickAt=performance.now();
   const plate=$('#plate').value.replace(/\s+/g,'').trim();
   if(!plate)return setStatus('차량번호를 입력하세요.','bad');
   const btn=$('#lookup');
@@ -495,6 +496,15 @@ async function lookup(){
 
       if(q?.result){
         render(q.result);
+        if(q.result.status==='ok'){
+          const shown=$('#result .plate');
+          requestAnimationFrame(()=>requestAnimationFrame(()=>{
+            if(my===pollToken && shown?.isConnected && $('#result .seizure-section')){
+              const seconds=((performance.now()-clickAt)/1000).toFixed(2);
+              setStatus('조회 완료 · '+seconds+'초 · NAS KASA 결과를 받았습니다.','ok');
+            }
+          }));
+        }
         loadHistory().catch(()=>{});
         refreshServerStatus().catch(()=>{});
         return;
