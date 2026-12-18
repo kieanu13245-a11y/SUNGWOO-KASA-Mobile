@@ -483,7 +483,8 @@ async function lookup(){
 
     const started=Date.now();
     while(my===pollToken&&Date.now()-started<5*60*1000){
-      await sleep(1200);
+      const elapsed=Date.now()-started;
+      await sleep(elapsed<5000?250:elapsed<10000?600:1200);
       let q;
       try{
         q=await api('/result?id='+encodeURIComponent(id),{method:'GET'});
