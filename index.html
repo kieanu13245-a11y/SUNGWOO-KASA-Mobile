@@ -475,6 +475,8 @@ async function lookup(){
   try{
     setStatus('조회 요청 전송 중…');
     const r=await api('/request',{method:'POST',body:JSON.stringify({plate,source:'github-mobile-v0.9.7'})});
+    const ackMs=Math.round(performance.now()-clickAt);
+    let firstBusyMs=0, lastGetMs=0, checks=0, nextRead=performance.now()+Math.max(0,480-ackMs);
     const id=String(r.requestId||'');
     if(!id)throw new Error('서버에서 requestId를 받지 못했습니다.');
 
@@ -485,16 +487,29 @@ async function lookup(){
     const started=Date.now();
     while(my===pollToken&&Date.now()-started<5*60*1000){
       const elapsed=Date.now()-started;
-      await sleep(elapsed<5000?250:elapsed<10000?600:1200);
+      // Keep at most one GET in flight. Count round-trip time toward the cadence.
+      const gap=elapsed<3100?160:elapsed<5000?420:elapsed<10000?650:1200;
+      const wait=nextRead-performance.now();
+      if(wait>0)await sleep(wait);
+      if(my!==pollToken) return;
+      const getAt=performance.now();
+      nextRead=getAt+gap;
+      checks++;
       let q;
       try{
         q=await api('/result?id='+encodeURIComponent(id),{method:'GET'});
+        lastGetMs=Math.round(performance.now()-getAt);
+        if(q?.stage==='processing'&&!firstBusyMs)firstBusyMs=Math.round(performance.now()-clickAt);
       }catch(e){
         if(e.status===404)continue;
         throw e;
       }
 
       if(q?.result){
+        if(q.result.requestId!=null && String(q.result.requestId)!==id)throw Error('조회 요청 번호 불일치');
+        const matched=String(q.result.vehicle?.['등록번호']||q.result.plate||'').replace(/[^가-힣0-9]/g,'');
+        if(q.result.status==='ok' && matched!==plate.replace(/[^가-힣0-9]/g,''))throw Error('조회 차량번호 불일치');
+        const receivedMs=Math.round(performance.now()-clickAt);
         render(q.result);
         if(q.result.status==='ok'){
           const shown=$('#result .plate');
@@ -502,6 +517,11 @@ async function lookup(){
             if(my===pollToken && shown?.isConnected && $('#result .seizure-section')){
               const seconds=((performance.now()-clickAt)/1000).toFixed(2);
               setStatus('조회 완료 · '+seconds+'초 · NAS KASA 결과를 받았습니다.','ok');
+              const timing=document.createElement('details');
+              const label=document.createElement('summary');
+              label.textContent='조회 시간 상세';
+              timing.append(label,document.createTextNode('접수 응답 '+ackMs+'ms · 처리 중 첫 확인 '+(firstBusyMs?firstBusyMs+'ms':'생략')+' · 결과 도착 '+receivedMs+'ms · 마지막 통신 '+lastGetMs+'ms · 확인 '+checks+'회'));
+              $('#lookupStatus').append(timing);
             }
           }));
         }
@@ -539,7 +559,8 @@ $('#plate').addEventListener('keydown',e=>{if(e.key==='Enter')lookup()});
 $('#refreshHistory').onclick=()=>loadHistory();
 $('#historyList').addEventListener('click',e=>{const b=e.target.closest('[data-hi]');if(!b)return;const item=historyItems[Number(b.dataset.hi)];if(item){render(item,true);$('#result').scrollIntoView({behavior:'smooth',block:'start'});}});
 refreshServerStatus();
-setInterval(refreshServerStatus,15000);
+setInterval(()=>{if(!document.hidden && !$('#lookup').disabled)refreshServerStatus()},15000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden && !$('#lookup').disabled)refreshServerStatus()});
 })();
 </script></body></html>
 
